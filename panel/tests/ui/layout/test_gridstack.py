@@ -31,12 +31,12 @@ def _populate(gspec):
     gspec[0:1, 3:4] = Spacer(styles=dict(background='purple'))
 
 
-def _assert_layout(page, layout):
+def _assert_layout(page, layout, width=800):
     # GridStack positions its items after they render, so a single read
     # can catch them before they reach their cells.
     grid = page.locator(".grid-stack").bounding_box()
     assert grid is not None
-    assert np.isclose(grid['width'], 800, atol=0.3)
+    assert np.isclose(grid['width'], width, atol=0.3)
     assert np.isclose(grid['height'], 600, atol=0.3)
     # Keyed by color since GridStack may reorder its items in the DOM
     boxes = dict(page.locator(".grid-stack > div > div > div").evaluate_all("""(els) => els.map((el) => {
@@ -81,3 +81,34 @@ def test_gridstack_stretch(page):
     serve_component(page, column)
 
     _check_gridstack(page, gspec)
+
+
+def _cells(gspec):
+    # A cell spanning the grid is stored as None until the browser syncs it
+    nrows = max(y1 or 0 for y0, x0, y1, x1 in gspec.objects)
+    ncols = max(x1 or 0 for y0, x0, y1, x1 in gspec.objects)
+    return {
+        id(obj): (y0 or 0, x0 or 0, y1 or nrows, x1 or ncols)
+        for (y0, x0, y1, x1), obj in gspec.objects.items()
+    }
+
+
+def test_gridstack_narrow_keeps_layout(page):
+    # At 768 px or less gridstack.js would stack every item into one column,
+    # where the grid's fixed row count makes them overlap.
+    page.set_viewport_size({'width': 700, 'height': 800})
+    gspec = GridStack(width=600, height=600, margin=0)
+    _populate(gspec)
+    cells = _cells(gspec)
+
+    msgs, _ = serve_component(page, gspec)
+
+    grid = page.locator(".grid-stack")
+    expect(page.locator(".grid-stack > div > div > div")).to_have_count(5)
+    assert grid.evaluate("el => el.gridstack.getColumn()") == 4
+    wait_until(lambda: _assert_layout(page, [
+        (x * 0.75, y, width * 0.75, height, background)
+        for x, y, width, height, background in LAYOUT
+    ], width=600), page)
+    assert _cells(gspec) == cells
+    assert not [msg for msg in msgs if msg.type == 'error']

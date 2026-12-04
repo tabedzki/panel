@@ -69,6 +69,9 @@ class GridStack(ReactiveHTML, GridSpec):  # type: ignore[misc, override]
           column: data.ncols,
           disableResize: !data.allow_resize,
           disableDrag: !data.allow_drag,
+          // The grid is capped at nrows rows, so items stacked into
+          // gridstack.js' one-column layout (at 768 px or less) overlap.
+          disableOneColumnMode: true,
           margin: 0
         }
         if (data.nrows) {
@@ -168,7 +171,18 @@ class GridStack(ReactiveHTML, GridSpec):  # type: ignore[misc, override]
         objects = {}
         object_ids = {str(id(obj)): obj for obj in self}
         for p in self.state:
-            objects[(p['y0'], p['x0'], p['y1'], p['x1'])] = object_ids[p['id']]
+            obj = object_ids.get(p['id'])
+            if obj is None:
+                # The state predates a change to the objects on the server.
+                return
+            objects[(p['y0'], p['x0'], p['y1'], p['x1'])] = obj
+        if len(objects) != len(object_ids):
+            # Cells that overlap, or a state that predates an added object:
+            # applying it would drop objects from the grid.
+            self.param.warning(
+                'Ignored a GridStack state that would drop objects from the grid.'
+            )
+            return
         self.objects.clear()
         self.objects.update(objects)
         self._update_sizing()
